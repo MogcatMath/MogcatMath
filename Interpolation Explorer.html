@@ -1,1 +1,257 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interpolation Explorer</title>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&family=Patrick+Hand&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#1d2a5b;--teal:#12807a;--terra:#b9502f;--amber:#e8a317}
+*{box-sizing:border-box}
+body{margin:0;padding:8px 14px;color:var(--ink);font:18px/1.35 'Patrick Hand','Comic Sans MS',sans-serif;background:#fdfcf7 linear-gradient(#dbe6f0 1px,transparent 1px) 0 0/22px 22px;background-image:linear-gradient(#dbe6f0 1px,transparent 1px),linear-gradient(90deg,#dbe6f0 1px,transparent 1px)}
+h1{font:700 30px Caveat,cursive;margin:0 6px 0 0}
+header button{padding:4px 10px}
+header,.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+button,input,select{font:inherit;color:var(--ink);min-height:42px;border:2px solid var(--ink);border-radius:10px;background:#fff;padding:4px 14px}
+button.on{background:var(--ink);color:#fff}
+input{width:130px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.card{background:#fffffff2;border:2px solid var(--ink);border-radius:12px;padding:8px 10px;min-width:0}
+.card h2{font:700 24px Caveat,cursive;margin:0;display:flex;justify-content:space-between;gap:8px}
+.card h2 b{color:var(--terra);font:20px 'Patrick Hand',sans-serif}
+svg{width:100%;height:auto;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+svg text{fill:var(--ink);font-size:16px}
+table{border-collapse:collapse;width:100%;text-align:center;margin:8px 0}
+td,th{border:1.5px solid var(--ink);padding:4px;font-weight:400}
+td.hit{background:#cdeae6}
+.work{font-size:18px;margin:4px 0}
+.good{color:var(--teal);font-size:22px}.bad{color:var(--terra);font-size:22px}
+.note{border-left:6px solid var(--amber);padding:2px 10px;margin:6px 0}
+</style>
+</head>
+<body>
+<header><h1>Interpolation Explorer</h1><nav class="bar" id="tabs" style="margin:0"></nav><button id="new">New data</button></header>
+<main id="main"></main>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const CONTEXTS=[["Journey times","minutes","T",0],["Apple masses","g","M",80],["Seedling heights","cm","H",0],["Puzzle times","seconds","T",10],["Leaf lengths","cm","L",10],["Parcel masses","kg","W",0]];
+const rnd=(a,b)=>a+Math.floor(Math.random()*(b-a+1));
+const pick=a=>a[rnd(0,a.length-1)];
+const fmt=(v,d=2)=>String(+v.toFixed(d));
+const p3=v=>v.toFixed(3);
+
+function makeData(rounded){
+  for(;;){
+    const [name,unit,v,start]=pick(CONTEXTS), k=rnd(5,6), e=[rounded?Math.max(start,10)-0.5:start];
+    for(let i=0;i<k;i++) e.push(e[i]+pick([5,5,10,10,15]));
+    const lo=e[0], hi=e[k], W=hi-lo, mean=lo+W*(0.35+Math.random()*0.25), sd=W*(0.18+Math.random()*0.07), n=rnd(60,150), raw=[];
+    while(raw.length<n){
+      const x=mean+sd*Math.sqrt(-2*Math.log(1-Math.random()))*Math.cos(2*Math.PI*Math.random());
+      if(x>lo&&x<hi) raw.push(x);
+    }
+    const f=e.slice(1).map((r,i)=>raw.filter(x=>x>=e[i]&&x<r).length);
+    if(f.some(c=>c<4)) continue;
+    /* make every frequency density a multiple of 0.2, so bar heights sit on gridlines */
+    const data=[];
+    f.forEach((count,i)=>{
+      const l=e[i],w=e[i+1]-l;f[i]=Math.round(Math.max(1,Math.round(count/w*5))*w/5);
+      const inside=raw.filter(x=>x>=l&&x<e[i+1]).slice(0,f[i]);
+      while(inside.length<f[i])inside.push(l+Math.random()*w);
+      data.push(...inside);
+    });
+    if(f.some(c=>c<3)) continue;
+    const c=[0]; f.forEach(x=>c.push(c[c.length-1]+x));
+    const total=c[k];
+    const D={name,unit,v,e,f,c,n:total,raw:data,rounded,lo,hi};
+    const q=t=>{const i=c.findIndex((y,j)=>j&&y>=t)-1;return e[i]+(t-c[i])/f[i]*(e[i+1]-e[i])};
+    D.box=[lo,q(total/4),q(total/2),q(3*total/4),hi].map(x=>Math.round(x*10)/10);
+    D.slope=monoSlopes(e,c);
+    return D;
+  }
+}
+/* monotone cubic (Fritsch-Carlson): a smooth curve that never goes downhill */
+function monoSlopes(x,y){
+  const d=x.slice(1).map((v,i)=>(y[i+1]-y[i])/(v-x[i]));
+  const m=x.map((_,i)=>i===0?d[0]:i===x.length-1?d[i-1]:(d[i-1]+d[i])/2);
+  d.forEach((s,i)=>{const a=m[i]/s,b=m[i+1]/s,h=Math.hypot(a,b);if(h>3){m[i]=3*a/h*s;m[i+1]=3*b/h*s}});
+  return m;
+}
+function lin(xs,ys,x){
+  if(x<=xs[0]) return ys[0];
+  for(let i=1;i<xs.length;i++) if(x<=xs[i]) return ys[i-1]+(x-xs[i-1])/(xs[i]-xs[i-1])*(ys[i]-ys[i-1]);
+  return ys[ys.length-1];
+}
+function smooth(D,x){
+  if(x<=D.lo) return 0; if(x>=D.hi) return D.n;
+  const i=D.e.findIndex(v=>v>=x)-1,h=D.e[i+1]-D.e[i],t=(x-D.e[i])/h,t2=t*t,t3=t2*t;
+  return (2*t3-3*t2+1)*D.c[i]+(t3-2*t2+t)*h*D.slope[i]+(3*t2-2*t3)*D.c[i+1]+(t3-t2)*h*D.slope[i+1];
+}
+const cfAt=(D,x)=>curve?smooth(D,x):lin(D.e,D.c,x);
+const boxF=(D,x)=>lin(D.box,[0,.25,.5,.75,1],x);
+const probs=(D,a,b)=>({table:(lin(D.e,D.c,b)-lin(D.e,D.c,a))/D.n,cf:(cfAt(D,b)-cfAt(D,a))/D.n,box:boxF(D,b)-boxF(D,a),true:D.raw.filter(x=>x>a&&x<b).length/D.n});
+const parts=(D,a,b)=>D.f.map((f,i)=>{const l=Math.max(a,D.e[i]),r=Math.min(b,D.e[i+1]),w=D.e[i+1]-D.e[i];return r>l?{i,l,r,w,f,got:(r-l)/w*f}:null}).filter(Boolean);
+
+/* ---------- drawing ---------- */
+const W=560,H=270,L=58,R=14,T=10,B=44;
+const X=(D,x)=>L+(x-D.lo)/(D.hi-D.lo)*(W-L-R);
+const line=(x1,y1,x2,y2,s="#c9d3e0",w=1,extra="")=>`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${s}" stroke-width="${w}" ${extra}/>`;
+const text=(x,y,t,an="middle")=>`<text x="${x}" y="${y}" text-anchor="${an}">${t}</text>`;
+const rect=(x,y,w,h,fill,s="#1d2a5b")=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${s}"/>`;
+function niceStep(max){return [0.1,0.2,0.5,1,2,5,10,20,50].find(s=>max/s<=7)}
+function xAxis(D,h=H){
+  let s="";const span=D.hi-D.lo,first=Math.ceil(D.lo);
+  for(let x=first;x<=D.hi;x++){
+    if(x%5===0){s+=line(X(D,x),T,X(D,x),h-B,"#a9b6c9");if(span<=60||x%10===0)s+=text(X(D,x),h-B+18,x)}
+    else if(span<=80)s+=line(X(D,x),T,X(D,x),h-B,"#e4e9f1");
+  }
+  return s+line(L,h-B,W-R,h-B,"#1d2a5b",1.5)+text((L+W-R)/2,h-4,`${D.name.split(" ").pop().replace(/^./,c=>c.toUpperCase())} (${D.unit})`);
+}
+function yAxis(max,label,show=true,small){
+  const step=niceStep(max),sub=small?Math.round(step/(step<1?0.1:small)):5,top=Math.ceil(max/step)*step,Y=y=>H-B-y/top*(H-B-T);
+  let s="";
+  for(let i=0;i<=Math.round(top/step*sub);i++){const y=i*step/sub,major=i%sub===0;s+=line(L,Y(y),W-R,Y(y),major?"#a9b6c9":"#e4e9f1");if(major&&show)s+=text(L-6,Y(y)+5,fmt(y),"end")}
+  s+=`<text transform="translate(14,${(H-B)/2}) rotate(-90)" text-anchor="middle">${label}</text>`;
+  return {s,Y};
+}
+function markers(D,m,h=H){
+  if(!m) return "";
+  return ["a","b"].map(k=>{const x=X(D,m[k]);return line(x,T,x,h-B,"#b9502f",2.5,'stroke-dasharray="6 4"')+`<circle cx="${x}" cy="${h-B}" r="13" fill="#b9502f"/><text x="${x}" y="${h-B+5}" text-anchor="middle" style="fill:#fff">${k}</text>`}).join("");
+}
+function histSVG(D,m,{scale=true}={}){
+  const fd=D.f.map((f,i)=>f/(D.e[i+1]-D.e[i])),ax=yAxis(Math.max(...fd)*1.08,"Frequency density",scale,0.2);
+  let s=ax.s+xAxis(D);
+  D.f.forEach((f,i)=>s+=rect(X(D,D.e[i]),ax.Y(fd[i]),X(D,D.e[i+1])-X(D,D.e[i]),H-B-ax.Y(fd[i]),"#1d2a5b12"));
+  if(m)parts(D,m.a,m.b).forEach(q=>{s+=rect(X(D,q.l),ax.Y(fd[q.i]),X(D,q.r)-X(D,q.l),H-B-ax.Y(fd[q.i]),"#12807a66","none");if(m.labels&&X(D,q.r)-X(D,q.l)>30)s+=text((X(D,q.l)+X(D,q.r))/2,(H-B+ax.Y(fd[q.i]))/2,fmt(q.got,1))});
+  return svg(s+markers(D,m));
+}
+function cfSVG(D,m,{read=true}={}){
+  const ax=yAxis(D.n,"Cumulative frequency",true,niceStep(D.n)/10);let s=ax.s+xAxis(D),d="";
+  for(let i=0;i<=300;i++){const x=D.lo+i*(D.hi-D.lo)/300;d+=(i?"L":"M")+X(D,x)+" "+ax.Y(cfAt(D,x))}
+  s+=`<path d="${d}" fill="none" stroke="#1d2a5b" stroke-width="2"/>`;
+  D.e.forEach((x,i)=>s+=text(X(D,x),ax.Y(D.c[i])+5,"×"));
+  if(m&&read)["a","b"].forEach(k=>{const y=ax.Y(cfAt(D,m[k]));s+=line(L,y,X(D,m[k]),y,"#12807a",2,'stroke-dasharray="5 3"')+text(L+4,y-4,fmt(cfAt(D,m[k]),1),"start")});
+  return svg(s+markers(D,m));
+}
+function boxSVG(D,m){
+  const h=170,[a,q1,q2,q3,z]=D.box,x=v=>X(D,v),y=70;
+  let s=xAxis(D,h);
+  if(m)s+=rect(x(m.a),T,x(m.b)-x(m.a),h-B-T,"#12807a40","none");
+  s+=line(x(a),y,x(q1),y,"#1d2a5b",2)+line(x(q3),y,x(z),y,"#1d2a5b",2)+line(x(a),y-18,x(a),y+18,"#1d2a5b",2)+line(x(z),y-18,x(z),y+18,"#1d2a5b",2)+rect(x(q1),y-28,x(q3)-x(q1),56,"none")+line(x(q2),y-28,x(q2),y+28,"#1d2a5b",4);
+  [q1,q2,q3].forEach((q,i)=>s+=text(x(q),y+(i===1?46:-34),fmt(q,1)));
+  return svg(s+markers(D,m,h),h);
+}
+const svg=(s,h=H)=>`<svg viewBox="0 0 ${W} ${h}" data-h="${h}">${s}</svg>`;
+const label=(D,i)=>D.rounded?`${D.e[i]+.5}–${D.e[i+1]-.5}`:`${D.e[i]} ≤ ${D.v} &lt; ${D.e[i+1]}`;
+function tableHTML(D,m){
+  const hit=m?parts(D,m.a,m.b):[];
+  let s=`<table><tr><th>${D.v} (${D.unit})</th><th>Frequency</th>${m&&m.labels?"<th>Fraction used</th><th>Amount</th>":""}</tr>`;
+  D.f.forEach((f,i)=>{const q=hit.find(q=>q.i===i);s+=`<tr><td>${label(D,i)}</td><td class="${q?"hit":""}">${f}</td>${m&&m.labels?`<td>${q?`${fmt(q.r-q.l)}/${q.w}`:""}</td><td>${q?fmt(q.got):""}</td>`:""}</tr>`});
+  return s+`<tr><td>Total</td><td>${D.n}</td>${m&&m.labels?"<td></td><td></td>":""}</tr></table>`;
+}
+const card=(title,body,badge="")=>`<section class="card"><h2>${title}<b>${badge}</b></h2>${body}</section>`;
+const stmt=(D,a,b)=>`P(${a} &lt; ${D.v} &lt; ${b})`;
+
+/* ---------- state ---------- */
+const TABS=["1 One class","2 Linked views","3 Practise","4 Test the estimate","5 Challenge"];
+let tab=0,curve=false,D=makeData(false),m,one,pr,ch="rounded";
+function resetMarkers(){const w=D.hi-D.lo;m={a:Math.round(D.lo+w*.22),b:Math.round(D.lo+w*.64),labels:true};one={i:rnd(0,D.f.length-1),t:.4}}
+function question(data,rep){
+  const lo=Math.ceil(data.lo)+1,hi=Math.floor(data.hi)-1,ed=rep==="box"?data.box:data.e;
+  let a,b;
+  do{a=rnd(lo,hi);b=rnd(lo,hi)}while(b-a<(data.hi-data.lo)*.25||ed.some(x=>Math.abs(x-a)<1||Math.abs(x-b)<1));
+  return {D:data,rep,a,b,hint:0,msg:"",value:""};
+}
+const REPS={table:"Table",hist:"Histogram",cf:"Cumulative frequency",box:"Box plot"};
+const toggle=()=>`<button data-act="line" class="${curve?"":"on"}">Straight lines</button><button data-act="curve" class="${curve?"on":""}">Smooth curve</button>`;
+
+function steps(q){
+  const {D,a,b,rep}=q,P=probs(D,a,b),ps=parts(D,a,b);
+  if(rep==="box")return["Each of the four sections of a box plot holds 25% of the data.",`Find what fraction of each section lies between ${a} and ${b}. The boundaries are ${D.box.map(v=>fmt(v,1)).join(", ")}.`,`Add (fraction of section) × 0.25 for each: P ≈ ${p3(P.box)}`];
+  if(rep==="cf")return[`Go up from ${a} and from ${b} to the graph, then across to the frequency axis.`,`The readings are about ${fmt(cfAt(D,a),1)} and ${fmt(cfAt(D,b),1)}.`,`P ≈ (${fmt(cfAt(D,b),1)} − ${fmt(cfAt(D,a),1)}) ÷ ${D.n} = ${p3(P.cf)}`];
+  const first=rep==="hist"?(q.noScale?`Use the class you were given to find the scale: frequency density = frequency ÷ width.`:"Area of a bar (width × frequency density) gives its frequency."):(D.rounded?"The data are rounded, so first find the class boundaries. For example, 10–14 really runs from 9.5 to 14.5.":`Which classes lie between ${a} and ${b}? Which are only partly inside?`);
+  return[first,ps.map(p=>`${fmt(p.l)} to ${fmt(p.r)}: ${fmt(p.r-p.l)}/${p.w} × ${p.f} = ${fmt(p.got)}`).join("<br>"),`Total ${fmt(P.table*D.n)} ÷ ${D.n} = ${p3(P.table)}`];
+}
+function qView(q){
+  const {D,rep,a,b}=q,mk=q.hint>1?{a,b,labels:rep!=="cf"}:null;
+  let v=rep==="table"?tableHTML(D,q.hint>1?{a,b}:null):rep==="hist"?histSVG(D,mk&&{...mk,labels:!q.noScale||q.hint>1},{scale:!q.noScale||q.hint>1}):rep==="cf"?cfSVG(D,mk):boxSVG(D,mk);
+  const extra=q.noScale?`<p class="note">The scale is missing. There are <b>${D.f[q.known]}</b> items from ${D.e[q.known]} to ${D.e[q.known+1]} ${D.unit}. There are ${D.n} items altogether.</p>`:D.rounded?`<p class="note">Each value was measured to the nearest ${D.unit.replace(/s$/,"")}.</p>`:rep==="box"?"":`<p>${D.n} items altogether.</p>`;
+  const st=steps(q);
+  return `<div class="grid">${card(D.name,v+extra)}${card("Your estimate",`<p style="font-size:24px">Estimate ${stmt(D,a,b)}</p><div class="bar"><input id="ans" inputmode="decimal" placeholder="e.g. 0.425 or 17/40" value="${q.value}" style="width:230px" aria-label="Your probability"><button data-act="check">Check</button></div><div aria-live="polite">${q.msg}</div><div class="bar"><button data-act="hint" ${q.hint>=3?"disabled":""}>${q.hint===2?"Show answer":"Hint"}</button><button data-act="next">Next question</button></div>${st.slice(0,q.hint).map(s=>`<p class="note">${s}</p>`).join("")}`)}</div>`;
+}
+function render(){
+  $("#tabs").innerHTML=TABS.map((t,i)=>`<button data-tab="${i}" class="${i===tab?"on":""}">${t}</button>`).join("");
+  $("#new").hidden=tab===2||tab===4;
+  let s="";
+  if(tab===0){
+    const {i,t}=one,l=D.e[i],w=D.e[i+1]-l,x=l+Math.round(t*w*2)/2,f=D.f[i],got=(x-l)/w*f;
+    s=`<p class="note">Drag across the histogram. How much of the shaded class lies below your marker?</p><div class="bar">${D.f.map((_,j)=>`<button data-class="${j}" class="${j===i?"on":""}">${D.e[j]}–${D.e[j+1]}</button>`).join("")}</div><div class="grid">${card(D.name,histSVG(D,{a:l,b:x,labels:true}))}${card("Inside one class",`<p class="work">This class runs from ${l} to ${D.e[i+1]}, so its width is ${w}. Its frequency is ${f}.</p><p class="work">From ${l} to ${x} is <b>${fmt(x-l)}</b> out of ${w}.</p><p style="font-size:28px">${fmt(x-l)}/${w} × ${f} = ${fmt(got)}</p><p class="work">So about ${fmt(got)} of the ${D.n} items are between ${l} and ${x}.</p><p style="font-size:24px">${stmt(D,l,x)} ≈ ${p3(got/D.n)}</p><p class="note">We have assumed the values are spread evenly across the class.</p>`)}</div>`;
+  }else if(tab===1){
+    const P=probs(D,m.a,m.b);
+    s=`<div class="bar"><span style="font-size:22px">Drag <b>a</b> and <b>b</b> on any graph: ${stmt(D,m.a,m.b)}</span>${toggle()}</div><div class="grid">${card("Frequency table",tableHTML(D,m),"≈ "+p3(P.table))}${card("Histogram",histSVG(D,m),"≈ "+p3(P.table))}${card("Cumulative frequency",cfSVG(D,m),"≈ "+p3(P.cf))}${card("Box plot",boxSVG(D,m)+`<p class="note">The box plot only knows the quartiles. It assumes an even spread within each <b>quarter</b>, not within each class.</p>`,"≈ "+p3(P.box))}</div>`;
+  }else if(tab===2){
+    s=`<div class="bar">${Object.entries(REPS).map(([k,v])=>`<button data-rep="${k}" class="${pr.rep===k?"on":""}">${v}</button>`).join("")}${pr.rep==="cf"?toggle():""}</div>`+qView(pr);
+  }else if(tab===3){
+    const P=probs(D,m.a,m.b),rows=[["Table or histogram",P.table],[`Cumulative frequency (${curve?"smooth curve":"straight lines"})`,P.cf],["Box plot",P.box]];
+    const dots=m.shown?(()=>{let s=xAxis(D,170);D.raw.forEach((x,i)=>s+=`<circle cx="${X(D,x)}" cy="${15+(i*37)%105}" r="3.5" fill="${x>m.a&&x<m.b?"#12807a":"#8b93ad"}"/>`);return svg(s+markers(D,m,170),170)})():"";
+    s=`<div class="bar"><span style="font-size:22px">${stmt(D,m.a,m.b)}: how good are the estimates?</span>${toggle()}<button data-act="raw">${m.shown?"Hide":"Reveal"} the raw data</button></div><div class="grid">${card("Histogram (drag a and b)",histSVG(D,m))}${card("Compare",`<table><tr><th>Method</th><th>Estimate</th>${m.shown?"<th>Error</th>":""}</tr>${rows.map(r=>`<tr><td>${r[0]}</td><td>${p3(r[1])}</td>${m.shown?`<td>${p3(Math.abs(r[1]-P.true))}</td>`:""}</tr>`).join("")}</table>${m.shown?`<p class="good">True proportion: ${Math.round(P.true*D.n)}/${D.n} = ${p3(P.true)}</p>`:""}<p class="note">Predict first: which method will be closest? Will it always be the closest? Try other values of a and b.</p>`)}${m.shown?card("Raw data (height has no meaning)",dots):""}</div>`;
+  }else{
+    s=`<div class="bar"><button data-ch="rounded" class="${ch==="rounded"?"on":""}">Challenge A: rounded data</button><button data-ch="noscale" class="${ch==="noscale"?"on":""}">Challenge B: no frequency density scale</button></div>`+qView(pr);
+  }
+  $("#main").innerHTML=s;
+}
+function newQuestion(){
+  if(tab===4){
+    const rounded=ch==="rounded",data=makeData(rounded);
+    pr=question(data,rounded?"table":"hist");
+    if(!rounded){pr.noScale=true;pr.known=rnd(0,data.f.length-1)}
+  }else pr=question(makeData(false),pr&&!pr.D.rounded&&!pr.noScale?pr.rep:"table");
+}
+function parseAnswer(t){
+  const m=t.trim().match(/^(\d*\.?\d+)(?:\s*\/\s*(\d*\.?\d+)|\s*(%))?$/);
+  if(!m)return NaN;return m[2]?m[1]/m[2]:m[3]?m[1]/100:+m[1];
+}
+function check(){
+  pr.value=$("#ans").value.replace(/[<>"&]/g,"");
+  const v=parseAnswer(pr.value),P=probs(pr.D,pr.a,pr.b),t=pr.rep==="cf"?P.cf:pr.rep==="box"?P.box:P.table;
+  const tol=pr.rep==="cf"&&curve?0.02:pr.rep==="cf"?0.01:0.0015;
+  pr.msg=isNaN(v)?`<p class="bad">Type a decimal, fraction or percentage.</p>`:Math.abs(v-t)<=tol?`<p class="good">✓ Correct. ${pr.rep==="cf"?"Your reading is within tolerance of "+p3(t)+".":"Well interpolated."}</p>`:v>1||v<0?`<p class="bad">A probability must be between 0 and 1.</p>`:`<p class="bad">✗ Not yet: your answer is too ${v>t?"large":"small"}. ${Math.abs(v-t)<0.006?"Very close, so check your rounding (3 d.p.).":"Try a hint."}</p>`;
+  render();
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("button");if(!b)return;const d=b.dataset;
+  if(b.id==="new"){D=makeData(false);resetMarkers()}
+  else if(d.tab){tab=+d.tab;if(tab===2||tab===4)newQuestion()}
+  else if(d.class)one.i=+d.class;
+  else if(d.rep){pr=question(pr.D,d.rep)}
+  else if(d.ch){ch=d.ch;newQuestion()}
+  else if(d.act==="line"||d.act==="curve"){curve=d.act==="curve";if(pr){pr.msg=""}}
+  else if(d.act==="raw")m.shown=!m.shown;
+  else if(d.act==="hint")pr.hint++;
+  else if(d.act==="next")newQuestion();
+  else if(d.act==="check")return check();
+  render();
+});
+document.addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.id==="ans")check()});
+/* dragging: works on any graph in stages 1, 2 and 4 */
+let drag=null;
+function toX(e){const el=drag.card.querySelector("svg"),r=el.getBoundingClientRect(),px=(e.clientX-r.left)/r.width*W;return D.lo+(px-L)/(W-L-R)*(D.hi-D.lo)}
+function move(e){
+  if(!drag)return;
+  const x=toX(e);
+  if(tab===0){const l=D.e[one.i],w=D.e[one.i+1]-l;one.t=Math.min(1,Math.max(0,(x-l)/w))}
+  else{const v=Math.round(Math.min(D.hi,Math.max(D.lo,x)));m[drag.k]=drag.k==="a"?Math.min(v,m.b-1):Math.max(v,m.a+1)}
+  const i=drag.index;render();drag.card=document.querySelectorAll(".card")[i];
+}
+document.addEventListener("pointerdown",e=>{
+  const el=e.target.closest("svg");if(!el||![0,1,3].includes(tab))return;
+  const c=el.closest(".card"),index=[...document.querySelectorAll(".card")].indexOf(c);
+  if(tab===3&&index!==0)return;
+  drag={card:c,index};const x=toX(e);if(tab!==0)drag.k=Math.abs(x-m.a)<Math.abs(x-m.b)?"a":"b";move(e);e.preventDefault();
+});
+document.addEventListener("pointermove",move);
+["pointerup","pointercancel"].forEach(n=>document.addEventListener(n,()=>drag=null));
+resetMarkers();render();
+</script>
+</body>
+</html>
 
